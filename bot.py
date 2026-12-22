@@ -12,7 +12,10 @@ from telegram.ext import (
 )
 from google import genai
 
-logging.basicConfig(level=logging.INFO)
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s - %(levelname)s - %(message)s"
+)
 
 client = genai.Client(
     api_key=os.environ["GEMINI_API_KEY"]
@@ -34,7 +37,6 @@ def search_tavily(query):
         },
         timeout=20
     )
-
     response.raise_for_status()
     return response.json().get("results", [])
 
@@ -48,14 +50,17 @@ def ask_gemini(question, results):
     )
 
     prompt = f"""
-Savol: {question}
+Sen Firuzning AI yordamchisisan.
+O'zbek tilida tabiiy, muloyim va aniq javob ber.
 
-Internet qidiruvidan topilgan ma'lumotlar:
+Foydalanuvchi xabari:
+{question}
+
+Internet ma'lumotlari:
 {sources}
 
-Savolga o'zbek tilida aniq va tushunarli javob ber.
-Faqat topilgan ma'lumotlarga tayan.
-Ma'lumot yetarli bo'lmasa, buni ayt.
+Kerakli joyda ma'lumotlarni tushuntir.
+Ma'lumot yetarli bo'lmasa, buni ochiq ayt.
 """
 
     response = client.interactions.create(
@@ -66,51 +71,88 @@ Ma'lumot yetarli bo'lmasa, buni ayt.
     return response.output_text
 
 
+async def get_answer(question):
+    results = await asyncio.to_thread(
+        search_tavily, question
+    )
+
+    if not results:
+        return "Bu savol bo'yicha ma'lumot topilmadi."
+
+    return await asyncio.to_thread(
+        ask_gemini, question, results
+    )
+
+
+# Oddiy bot xabarlari
 async def reply(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    question = update.message.text
+    message = update.message
+
+    if not message or not message.text:
+        return
 
     try:
-        results = await asyncio.to_thread(
-            search_tavily, question
-        )
-
-        if not results:
-            await update.message.reply_text(
-                "Bu savol bo‘yicha ma'lumot topilmadi."
-            )
-            return
-
-        try:
-            answer = await asyncio.to_thread(
-                ask_gemini, question, results
-            )
-
-        except Exception:
-            logging.exception("Gemini xatosi")
-
-            answer = "Gemini hozir javob bera olmadi. Qidiruv natijalari:\n\n"
-            answer += "\n\n".join(
-                f"{item.get('title', 'Manba')}\n"
-                f"{item.get('content', '')[:500]}\n"
-                f"{item.get('url', '')}"
-                for item in results
-            )
-
-        await update.message.reply_text(answer[:4000])
+        answer = await get_answer(message.text)
+        await message.reply_text(answer[:4000])
 
     except Exception:
-        logging.exception("Tavily xatosi")
-        await update.message.reply_text(
-            "Internetdan ma'lumot qidirishda xatolik yuz berdi."
+        logging.exception("Oddiy xabar xatosi")
+
+
+# Telegram Business xabarlari
+async def reply_business(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+    message = update.business_message
+
+    if not message or not message.text:
+        return
+
+    # O'zimiz yuborgan xabarlarga qayta javob bermaslik
+    if message.from_user and message.from_user.is_bot:
+        return
+
+    connection_id = message.business_connection_id
+
+    if not connection_id:
+        logging.warning("Business connection ID topilmadi")
+        return
+
+    try:
+        answer = await get_answer(message.text)
+
+        await context.bot.send_message(
+            chat_id=message.chat_id,
+            text=answer[:4000],
+            business_connection_id=connection_id
         )
+
+        logging.info("Business javobi yuborildi")
+
+    except Exception:
+        logging.exception("Business xabar xatosi")
 
 
 app = ApplicationBuilder().token(
     os.environ["TELEGRAM_TOKEN"]
 ).build()
 
+
 app.add_handler(
-    MessageHandler(filters.TEXT & ~filters.COMMAND, reply)
+    MessageHandler(
+        filters.UpdateType.BUSINESS_MESSAGE,
+        reply_business
+    )
 )
 
-app.run_polling()
+app.add_handler(
+    MessageHandler(
+        filters.TEXT & ~filters.COMMAND,
+        reply
+    )
+)
+
+app.run_polling(
+    allowed_updates=Update.ALL_TYPES
+)
