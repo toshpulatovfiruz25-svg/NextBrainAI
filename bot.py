@@ -12,7 +12,7 @@ async def reply(update: Update, context: ContextTypes.DEFAULT_TYPE):
     try:
         message = update.message.text
         response = client.models.generate_content(
-            model="gemini-2.5-flash",
+            model="gemini-3.5-flash-lite",
             contents=message
         )
         await update.message.reply_text(response.text)
