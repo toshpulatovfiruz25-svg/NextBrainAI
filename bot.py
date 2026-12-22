@@ -8,16 +8,25 @@ logging.basicConfig(level=logging.INFO)
 
 client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
 
+
 async def reply(update: Update, context: ContextTypes.DEFAULT_TYPE):
     try:
         message = update.message.text
-        response = client.models.generate_content(
+
+        response = client.interactions.create(
             model="gemini-3.5-flash-lite",
-            contents=message
+            input=message,
+            tools=[{"type": "google_search"}]
         )
-        await update.message.reply_text(response.text)
+
+        await update.message.reply_text(response.output_text)
+
     except Exception:
-        await update.message.reply_text("Kechirasiz, hozir javob bera olmadim.")
+        logging.exception("Gemini xatosi")
+        await update.message.reply_text(
+            "Kechirasiz, hozir javob bera olmadim."
+        )
+
 
 app = ApplicationBuilder().token(os.environ["TELEGRAM_TOKEN"]).build()
 app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, reply))
