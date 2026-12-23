@@ -1,158 +1,159 @@
 import os
-import logging
-import asyncio
 import requests
-
+from google import genai
 from telegram import Update
 from telegram.ext import (
     ApplicationBuilder,
-    MessageHandler,
-    ContextTypes,
-    filters
-)
-from google import genai
-
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s - %(levelname)s - %(message)s"
+    TypeHandler,
+    ContextTypes
 )
 
-client = genai.Client(
-    api_key=os.environ["GEMINI_API_KEY"]
-)
+# API sozlamalari
+TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN")
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
+SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
+SUPABASE_KEY = os.getenv("SUPABASE_KEY")
 
-TAVILY_API_KEY = os.environ["TAVILY_API_KEY"]
+client = genai.Client(api_key=GEMINI_API_KEY)
+
+# Supabase xotira bazasi
+def save_memory(user_id, role, message):
+    url = f"{SUPABASE_URL}/rest/v1/chat_memory"
+
+    headers = {
+        "apikey": SUPABASE_KEY,
+        "Content-Type": "application/json",
+        "Prefer": "return=minimal"
+    }
+
+    data = {
+        "user_id": str(user_id),
+        "role": role,
+        "message": message
+    }
+
+    requests.post(url, headers=headers, json=data, timeout=20)
 
 
-def search_tavily(query):
-    response = requests.post(
-        "https://api.tavily.com/search",
-        headers={
-            "Authorization": f"Bearer {TAVILY_API_KEY}"
-        },
-        json={
-            "query": query,
-            "search_depth": "basic",
-            "max_results": 4
-        },
+def get_memory(user_id):
+    url = f"{SUPABASE_URL}/rest/v1/chat_memory"
+
+    headers = {
+        "apikey": SUPABASE_KEY
+    }
+
+    params = {
+        "select": "role,message",
+        "user_id": f"eq.{user_id}",
+        "order": "created_at.desc",
+        "limit": "12"
+    }
+
+    response = requests.get(
+        url,
+        headers=headers,
+        params=params,
         timeout=20
     )
+
     response.raise_for_status()
-    return response.json().get("results", [])
+    return list(reversed(response.json()))
 
 
-def ask_gemini(question, results):
-    sources = "\n\n".join(
-        f"Title: {item.get('title', '')}\n"
-        f"Content: {item.get('content', '')}\n"
-        f"URL: {item.get('url', '')}"
-        for item in results
-    )
+# Gemini bilan suhbat
+def ask_ai(user_id, question):
+    history = get_memory(user_id)
+
+    conversation = ""
+
+    for item in history:
+        role = "User" if item["role"] == "user" else "NextBrainAI"
+        conversation += f"{role}: {item['message']}\n"
 
     prompt = f"""
-Sen Firuzning AI yordamchisisan.
-O'zbek tilida tabiiy, muloyim va aniq javob ber.
+Sen NextBrainAI nomli aqlli va do'stona yordamchisan.
 
-Foydalanuvchi xabari:
+Suhbat uslubing:
+- Friendly, tabiiy va samimiy bo'l.
+- Odam bilan oddiy do'stona suhbatlash.
+- Keraksiz rasmiy iboralarni ishlatma.
+- Savolga to'g'ridan-to'g'ri javob ber.
+- Internetdan qidirganingni da'vo qilma, agar qidirmagan bo'lsang.
+- Foydalanuvchining oldingi suhbatlarini kontekst sifatida ishlat.
+
+Oldingi suhbat:
+{conversation}
+
+Yangi xabar:
 {question}
 
-Internet ma'lumotlari:
-{sources}
-
-Kerakli joyda ma'lumotlarni tushuntir.
-Ma'lumot yetarli bo'lmasa, buni ochiq ayt.
+NextBrainAI:
 """
 
-    response = client.interactions.create(
-        model="gemini-3.5-flash-lite",
-        input=prompt
+    response = client.models.generate_content(
+        model="gemini-2.5-flash",
+        contents=prompt
     )
 
-    return response.output_text
+    return response.text or "Javob tayyorlay olmadim."
 
 
-async def get_answer(question):
-    results = await asyncio.to_thread(
-        search_tavily, question
-    )
-
-    if not results:
-        return "Bu savol bo'yicha ma'lumot topilmadi."
-
-    return await asyncio.to_thread(
-        ask_gemini, question, results
-    )
-
-
-# Oddiy bot xabarlari
-async def reply(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    message = update.message
-
-    if not message or not message.text:
-        return
-
-    try:
-        answer = await get_answer(message.text)
-        await message.reply_text(answer[:4000])
-
-    except Exception:
-        logging.exception("Oddiy xabar xatosi")
-
-
-# Telegram Business xabarlari
-async def reply_business(
+# Barcha xabarlarni qabul qilish
+async def handle_update(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE
 ):
-    message = update.business_message
+    message = update.business_message or update.message
 
     if not message or not message.text:
         return
 
-    # O'zimiz yuborgan xabarlarga qayta javob bermaslik
     if message.from_user and message.from_user.is_bot:
         return
 
-    connection_id = message.business_connection_id
-
-    if not connection_id:
-        logging.warning("Business connection ID topilmadi")
-        return
+    user_id = message.chat.id
+    question = message.text.strip()
 
     try:
-        answer = await get_answer(message.text)
+        save_memory(user_id, "user", question)
 
-        await context.bot.send_message(
-            chat_id=message.chat_id,
-            text=answer[:4000],
-            business_connection_id=connection_id
-        )
+        answer = ask_ai(user_id, question)
 
-        logging.info("Business javobi yuborildi")
+        save_memory(user_id, "assistant", answer)
 
-    except Exception:
-        logging.exception("Business xabar xatosi")
+        if update.business_message:
+            await context.bot.send_message(
+                chat_id=message.chat_id,
+                text=answer[:4000],
+                business_connection_id=message.business_connection_id
+            )
+        else:
+            await message.reply_text(answer[:4000])
+
+    except Exception as error:
+        print("XATOLIK:", error)
+
+        if update.business_message:
+            await context.bot.send_message(
+                chat_id=message.chat_id,
+                text="Hozir javob berishda muammo yuz berdi.",
+                business_connection_id=message.business_connection_id
+            )
+        else:
+            await message.reply_text(
+                "Hozir biroz texnik muammo bor. Keyinroq urinib ko'r."
+            )
 
 
-app = ApplicationBuilder().token(
-    os.environ["TELEGRAM_TOKEN"]
-).build()
+def main():
+    app = ApplicationBuilder().token(TELEGRAM_TOKEN).build()
+
+    app.add_handler(TypeHandler(Update, handle_update))
+
+    print("NextBrainAI ishga tushdi!")
+
+    app.run_polling(allowed_updates=Update.ALL_TYPES)
 
 
-app.add_handler(
-    MessageHandler(
-        filters.UpdateType.BUSINESS_MESSAGE,
-        reply_business
-    )
-)
-
-app.add_handler(
-    MessageHandler(
-        filters.TEXT & ~filters.COMMAND,
-        reply
-    )
-)
-
-app.run_polling(
-    allowed_updates=Update.ALL_TYPES
-)
+if __name__ == "__main__":
+    main()
