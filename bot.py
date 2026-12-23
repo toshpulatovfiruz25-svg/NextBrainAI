@@ -42,10 +42,8 @@ client = genai.Client(api_key=GEMINI_API_KEY)
 def db_headers():
     return {
         "apikey": SUPABASE_KEY,
-        "Authorization": f"Bearer {SUPABASE_KEY}",
         "Content-Type": "application/json"
     }
-
 
 def has_consent(user_id):
     if not SUPABASE_URL or not SUPABASE_KEY:
