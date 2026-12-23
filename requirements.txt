@@ -1,4 +1,3 @@
 python-telegram-bot>=21.1,<23
 google-genai
 requests
-
