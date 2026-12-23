@@ -463,8 +463,8 @@ def main():
     app.add_handler(CommandHandler("chat", chat_history))
 
     app.add_handler(
-    TypeHandler(Update, handle_message)
-)
+        TypeHandler(Update, handle_message)
+    )
 
     logger.info("NextBrainAI ishga tushdi!")
 
