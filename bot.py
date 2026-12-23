@@ -298,7 +298,7 @@ async def handle_update(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     # ADMIN PANEL
-        if command in ("/admin", "/chat"):
+    if command in ("/admin", "/chat"):
         if (
             not ADMIN_ID
             or not ADMIN_ID.isdigit()
@@ -314,6 +314,54 @@ async def handle_update(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
             return
 
+        if command == "/admin":
+            try:
+                users = await asyncio.to_thread(get_admin_users)
+
+                if not users:
+                    result = "Hozircha rozilik bergan foydalanuvchilar yo'q."
+                else:
+                    result = "ADMIN PANEL 👑\n\n"
+                    for item in users:
+                        result += f"ID: {item['user_id']}\n"
+                    result += "\nTarixni ko'rish: /chat ID"
+
+                await send_answer(message, context, result)
+
+            except Exception:
+                logger.exception("Admin ro'yxat xatosi")
+                await send_answer(message, context, "Ro'yxatni olishda xato.")
+            return
+        if command == "/chat":
+            parts = question.split()
+
+            if len(parts) != 2 or not parts[1].isdigit():
+                await send_answer(message, context, "Foydalanish: /chat 123456789")
+                return
+
+            target_id = parts[1]
+
+            try:
+                allowed = await asyncio.to_thread(has_consent, target_id)
+
+                if not allowed:
+                    await send_answer(message, context, "Foydalanuvchi rozilik bermagan.")
+                    return
+
+                history = await asyncio.to_thread(get_admin_chat, target_id)
+
+                result = f"Foydalanuvchi: {target_id}\n\n"
+
+                for item in history:
+                    role = "Foydalanuvchi" if item["role"] == "user" else "NextBrainAI"
+                    result += f"{role}: {item['message'][:500]}\n\n"
+
+                await send_answer(message, context, result)
+
+            except Exception:
+                logger.exception("Chat tarixida xato")
+                await send_answer(message, context, "Chat tarixini olishda xato.")
+            return
         if command == "/admin":
             try:
                 users = await asyncio.to_thread(get_admin_users)
