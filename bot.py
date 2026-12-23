@@ -10,6 +10,7 @@ from telegram.ext import (
     MessageHandler,
     CommandHandler,
     ContextTypes,
+    TypeHandler,
     filters
 )
 
@@ -27,7 +28,7 @@ SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
 SUPABASE_KEY = os.getenv("SUPABASE_KEY")
 ADMIN_ID = os.getenv("ADMIN_ID", "").strip()
 
-MODEL = "gemini-2.5-flash"
+MODEL = "gemini-3.5-flash-lite"
 
 if not TELEGRAM_TOKEN:
     raise RuntimeError("TELEGRAM_TOKEN topilmadi")
@@ -180,7 +181,7 @@ def get_admin_chat(user_id):
 # AI
 async def ask_ai(user_id, question):
     history = []
-
+    consent = False
     try:
         consent = await asyncio.to_thread(
             has_consent, user_id
@@ -460,13 +461,6 @@ def main():
     app.add_handler(CommandHandler("forget", forget))
     app.add_handler(CommandHandler("admin", admin))
     app.add_handler(CommandHandler("chat", chat_history))
-
-    app.add_handler(
-        MessageHandler(
-            filters.TEXT & ~filters.COMMAND,
-            handle_message
-        )
-    )
 
     app.add_handler(
         MessageHandler(
