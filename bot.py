@@ -250,7 +250,7 @@ async def handle_update(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await send_answer(
             message,
             context,
-            "Salom! 👋 Men NextBrainAI yordamchisiman.\n\n"
+            "Salom! 👋 Men Firuzning NextBrainAI yordamchisiman.\n\n"
             + privacy_text,
             is_business
         )
@@ -298,19 +298,20 @@ async def handle_update(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     # ADMIN PANEL
-    if command in ("/admin", "/chat"):
+        if command in ("/admin", "/chat"):
         if (
             not ADMIN_ID
             or not ADMIN_ID.isdigit()
             or message.from_user.id != int(ADMIN_ID)
-            or is_business
-            or message.chat.type != "private"
         ):
-            if message.from_user.id == int(ADMIN_ID) if ADMIN_ID.isdigit() else False:
-                await send_answer(
-                    message, context,
-                    "Admin panel faqat shaxsiy chatda ishlaydi."
-                )
+            return
+
+        if is_business or message.chat.type != "private":
+            await send_answer(
+                message,
+                context,
+                "Admin panel faqat shaxsiy chatda ishlaydi."
+            )
             return
 
         if command == "/admin":
