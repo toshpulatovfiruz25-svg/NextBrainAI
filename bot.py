@@ -27,7 +27,7 @@ SUPABASE_KEY = os.getenv("SUPABASE_KEY")
 
 MODEL = "gemini-3.5-flash-lite"
 
-# API tekshiruvi
+# API TEKSHIRUVI
 if not TELEGRAM_TOKEN:
     raise RuntimeError("TELEGRAM_TOKEN topilmadi")
 
@@ -199,6 +199,19 @@ async def handle_update(
     question = message.text.strip()
 
     is_business = update.business_message is not None
+
+    # START SALOMLASHUVI
+    command = question.split(maxsplit=1)[0].split("@")[0]
+
+    if command == "/start":
+        await send_answer(
+            message,
+            context,
+            "Salom! 👋 Men Firuzning shaxsiy AI yordamchisiman. 😊\n\n"
+            "Sizga qanday yordam bera olaman?",
+            is_business
+        )
+        return
 
     # XOTIRANI TOZALASH
     if question == "/forget":
