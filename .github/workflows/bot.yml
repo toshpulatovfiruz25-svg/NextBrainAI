@@ -6,9 +6,17 @@ on:
     branches:
       - main
 
+concurrency:
+  group: nextbrainai-bot
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
 jobs:
   run-bot:
     runs-on: ubuntu-latest
+
     steps:
       - name: Get code
         uses: actions/checkout@v4
@@ -16,7 +24,7 @@ jobs:
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: "3.11"
 
       - name: Install packages
         run: pip install -r requirements.txt
@@ -25,7 +33,6 @@ jobs:
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
-        run: python bot.py
+        run: python -u bot.py
